@@ -1,9 +1,17 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "mailflare",
+	// Tecqify - AIOrders Tech and Non Restaurants
+	"account_id": "a72a889c1be7ca64d4ed8827713b949f",
 	"main": "./worker.ts",
 	"compatibility_date": "2026-05-20",
 	"keep_vars": true,
+	"vars": {
+		// Self-service organization signup at /admin/signup. Organizations are stored in
+		// D1 (migration 0056); the first one created owns the installation.
+		"SAAS_MODE": "true",
+		"APP_URL": "https://mail.tecqify.com",
+	},
 	"compatibility_flags": [
 		"nodejs_compat",
 		"global_fetch_strictly_public"
@@ -69,7 +77,10 @@
 	"d1_databases": [
 		{
 			"binding": "DB",
-			"database_name": "mailflare",
+			// This repo's schema. The older "mailflare" database (b7b1c036-…) belongs to a
+			// different Mailflare version with incompatible migrations; it is kept as a backup.
+			"database_name": "mailflare-dispatch",
+			"database_id": "48dd6a93-6d3d-44d8-86e5-2f4d63898416",
 			"migrations_dir": "drizzle/migrations",
 		},
 	],

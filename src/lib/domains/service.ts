@@ -13,6 +13,7 @@ import {
 	isSaasMode,
 	verificationTxtRecord,
 } from "@/lib/organizations/service";
+import { isOutboundMailConfigured } from "@/lib/email/outbound-config";
 
 export type DomainDnsView = {
 	routing: { records: DnsRecord[]; missing: DnsRecord[]; status?: string };
@@ -55,9 +56,6 @@ export async function addDomainForUser(
 	const organizationId = options?.organizationId ?? owner?.organizationId ?? "org_default";
 
 	const normalizedHostname = assertDomainHostname(hostname);
-	if (isSaasMode(env) && !env.MONGO) {
-		throw new Error("MongoDB is required for SaaS domain verification. Set MONGO_URL and restart.");
-	}
 	const [claimedHostname] = await db
 		.select({ userId: domains.userId, organizationId: domains.organizationId })
 		.from(domains)
@@ -102,7 +100,7 @@ export async function addDomainForUser(
 			sendingEnabled:
 				effectiveProvisioned.sendingEnabled ||
 				((options?.enableSending ?? true) &&
-					!!(env.EMAIL as unknown as { configured?: boolean })?.configured),
+					isOutboundMailConfigured(env)),
 			routingEnabled: requiresTxtProof ? false : (effectiveProvisioned.routingEnabled || isManual),
 		};
 
@@ -113,7 +111,8 @@ export async function addDomainForUser(
 			insertedDomainId = domainId;
 		}
 
-		if (requiresTxtProof && env.MONGO) {
+		// The ownership proof is stored in MongoDB or the app database (organizations/service.ts).
+		if (requiresTxtProof) {
 			const verification = await createDomainVerification(env, {
 				organizationId,
 				domainId,

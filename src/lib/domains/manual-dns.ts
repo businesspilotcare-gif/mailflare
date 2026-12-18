@@ -6,8 +6,35 @@ import {
 	readOutboundDkimTxt,
 	syncOutboundSenderDomains,
 } from "@/lib/outbound/sender-domains";
+import { isOutboundMailConfigured } from "@/lib/email/outbound-config";
+import { isNodeRuntime } from "@/lib/runtime";
 
 type MailerLike = { configured?: boolean; kind?: string };
+
+/**
+ * On Workers mail arrives through Cloudflare Email Routing (the zone's MX point
+ * at Cloudflare and a catch-all rule sends every address to this Worker) and
+ * leaves through Cloudflare Email Sending, whose DKIM records Cloudflare adds
+ * when sending is enabled for the domain. These are the records to expect.
+ */
+function getCloudflareWorkerDomainDns(env: CloudflareEnv, hostname: string): DomainDnsView {
+	return {
+		routing: {
+			records: [],
+			missing: [
+				{ type: "MX", name: hostname, content: "10 route1.mx.cloudflare.net", ttl: 3600 },
+				{ type: "MX", name: hostname, content: "20 route2.mx.cloudflare.net", ttl: 3600 },
+				{ type: "MX", name: hostname, content: "30 route3.mx.cloudflare.net", ttl: 3600 },
+			],
+			status: "manual",
+		},
+		sending: [
+			{ type: "TXT", name: hostname, content: "v=spf1 include:_spf.mx.cloudflare.net ~all", ttl: 3600 },
+			{ type: "TXT", name: `_dmarc.${hostname}`, content: "v=DMARC1; p=none", ttl: 3600 },
+		],
+		sendingEnabled: isOutboundMailConfigured(env),
+	};
+}
 
 function mailHost(): string {
 	const raw =
@@ -34,6 +61,7 @@ function mailerKind(env: CloudflareEnv): "smtp" | "none" {
  *   the shared Postfix selector (`mail`) once keys are generated for that hostname.
  */
 export async function getManualDomainDns(env: CloudflareEnv, hostname: string): Promise<DomainDnsView> {
+	if (!isNodeRuntime(env)) return getCloudflareWorkerDomainDns(env, hostname);
 	const host = mailHost();
 	const kind = mailerKind(env);
 	const sendingConfigured = kind !== "none";

@@ -9,6 +9,7 @@ import {
 } from "@/lib/organizations/service";
 import { isManualZone } from "@/lib/domains/provision";
 import { syncOutboundSenderDomains } from "@/lib/outbound/sender-domains";
+import { isOutboundMailConfigured } from "@/lib/email/outbound-config";
 
 export type DomainVerificationResult = {
 	verified: boolean;
@@ -81,7 +82,7 @@ export async function verifyDomainOwnership(
 	}
 
 	await markDomainVerified(env, domain.id);
-	const mailerReady = !!(env.EMAIL as unknown as { configured?: boolean })?.configured;
+	const mailerReady = isOutboundMailConfigured(env);
 	await db
 		.update(domains)
 		.set({

@@ -9,8 +9,7 @@ import { newId } from "@/lib/ids";
 import { saasSignupSchema } from "@/lib/validators";
 import { readJsonBody } from "@/lib/http/request";
 import { RequestBodyTooLargeError } from "@/lib/http/errors";
-import { createOrganization, isSaasMode } from "@/lib/organizations/service";
-import { organizationsCollection, orgSettingsCollection } from "@/lib/organizations/mongo-collections";
+import { createOrganization, deleteOrganization, isSaasMode } from "@/lib/organizations/service";
 import { ensureBookingUsername } from "@/lib/booking/username";
 import { allowLoginAttempt } from "@/lib/auth/rate-limit";
 
@@ -18,9 +17,6 @@ export async function POST(request: Request) {
 	const env = getEnv();
 	if (!isSaasMode(env)) {
 		return NextResponse.json({ error: "Public signup is not enabled on this installation" }, { status: 403 });
-	}
-	if (!env.MONGO) {
-		return NextResponse.json({ error: "MongoDB is required for multi-organization signup" }, { status: 503 });
 	}
 	// Public and unauthenticated, and each attempt hashes a password and creates an
 	// organization: throttle it like a login so it cannot be scripted.
@@ -75,16 +71,15 @@ export async function POST(request: Request) {
 		});
 		await ensureBookingUsername(env, userId, email);
 	} catch (error) {
-		if (organizationId && env.MONGO) {
-			await Promise.allSettled([
-				organizationsCollection(env.MONGO).deleteOne({ _id: organizationId }),
-				orgSettingsCollection(env.MONGO).deleteMany({ organizationId }),
-			]);
-		}
 		try {
 			await db.delete(users).where(eq(users.id, userId));
 		} catch {
 			// user may not have been inserted
+		}
+		if (organizationId) {
+			await deleteOrganization(env, organizationId).catch((cleanupError) =>
+				console.error("Could not remove the organization of a failed signup", cleanupError),
+			);
 		}
 		// Log the cause; the response must not carry database or MongoDB error text.
 		console.error("Organization signup failed", error);

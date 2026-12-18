@@ -1,8 +1,8 @@
 import { isNodeRuntime } from "@/lib/runtime";
 import type { SetupRequirementCheck } from "./types";
+import { isOutboundMailConfigured } from "@/lib/email/outbound-config";
 
 export function getSetupRequirementChecks(env: CloudflareEnv): SetupRequirementCheck[] {
-	const mailer = env.EMAIL as unknown as { configured?: boolean };
 	return [
 		{
 			key: "Database",
@@ -13,8 +13,10 @@ export function getSetupRequirementChecks(env: CloudflareEnv): SetupRequirementC
 		},
 		{
 			key: "Outbound mail",
-			configured: mailer?.configured === true,
-			message: "Set SMTP_URL (e.g. smtp://postfix:587). Receiving works without it.",
+			configured: isOutboundMailConfigured(env),
+			message: isNodeRuntime(env)
+				? "Set SMTP_URL (e.g. smtp://postfix:587). Receiving works without it."
+				: "The send_email binding (EMAIL) is required in wrangler.jsonc.",
 		},
 		{
 			key: "Domain DNS",

@@ -1,15 +1,15 @@
 import { and, asc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { users } from "@/db/schema";
-import { organizationsCollection } from "@/lib/organizations/mongo-collections";
+import { getFirstOrganization } from "@/lib/organizations/service";
 import { DEFAULT_ORGANIZATION_ID } from "@/lib/organizations/utils";
-import { isNodeRuntime, isSaasModeEnabled } from "@/lib/runtime";
+import { isSaasModeEnabled } from "@/lib/runtime";
 import { getOperatorOrganizationId, setOperatorOrganizationId } from "./admin";
 import { pickOperatorOrganization, type OperatorCandidate } from "./operator-utils";
 
 /**
- * The first organization created on a Node SaaS install: the earliest SaaS
- * organization (MongoDB), or `org_default` when the install was set up before
+ * The first organization created on a SaaS install: the earliest SaaS
+ * organization (MongoDB or the app database), or `org_default` when the install was set up before
  * SaaS mode and its setup admin came first. Stray `org_default` rows (anything
  * inserted without an organization) do not count: only that org's primary
  * admin, which only setup creates.
@@ -25,11 +25,10 @@ export async function findOperatorOrganizationId(env: CloudflareEnv): Promise<st
 		.limit(1);
 	if (setupAdmin) candidates.push({ organizationId: DEFAULT_ORGANIZATION_ID, createdAt: setupAdmin.createdAt });
 
-	if (env.MONGO) {
-		const [first] = await organizationsCollection(env.MONGO).find({}).sort({ createdAt: 1, _id: 1 }).limit(1).toArray();
-		if (first) candidates.push({ organizationId: first._id, createdAt: first.createdAt });
-	} else {
-		// No organization store: fall back to the organization of the earliest account.
+	const first = await getFirstOrganization(env);
+	if (first) candidates.push({ organizationId: first._id, createdAt: first.createdAt });
+	else if (!setupAdmin) {
+		// No organization recorded yet: fall back to the organization of the earliest account.
 		const [earliest] = await db
 			.select({ organizationId: users.organizationId, createdAt: users.createdAt })
 			.from(users)
@@ -54,13 +53,13 @@ type OperatorLookupGlobal = typeof globalThis & {
 };
 
 /**
- * Resolve and remember the operator organization (Node SaaS only). Requests
+ * Resolve and remember the operator organization (SaaS mode). Requests
  * share one lookup; once known it is re-checked every ten minutes in the
  * background of a request, keeping the last answer if a re-check fails. While
  * nothing is known yet nobody is the instance owner (fail closed).
  */
 export async function ensureOperatorOrganization(env: CloudflareEnv): Promise<void> {
-	if (!isSaasModeEnabled(env) || !isNodeRuntime(env)) return;
+	if (!isSaasModeEnabled(env)) return;
 	const state = globalThis as OperatorLookupGlobal;
 	const known = getOperatorOrganizationId();
 	const age = Date.now() - (state.__mailflareOperatorCheckedAt ?? 0);

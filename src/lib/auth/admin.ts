@@ -35,7 +35,7 @@ export function assertPrimaryAdmin(
 type OperatorGlobal = typeof globalThis & { __mailflareOperatorOrganizationId?: string | null };
 
 /**
- * Node SaaS only: the organization whose primary admin runs the installation,
+ * SaaS mode: the organization whose primary admin runs the installation,
  * found by `ensureOperatorOrganization` (src/lib/auth/operator.ts). Kept on
  * globalThis so every route bundle sees the same value.
  */
@@ -50,10 +50,10 @@ export function setOperatorOrganizationId(organizationId: string | null): void {
 /**
  * The instance owner runs the whole installation: backups and restore, branding,
  * licenses, audit logs, global AI settings and updates all act on every tenant.
- * On a single-tenant install that is the primary admin. Cloudflare SaaS keeps a
- * separate operator org (`org_default`). On Node SaaS `/admin/signup` lets
- * anyone mint a tenant, so the operator is the primary admin of the first
- * organization created on the install; until that is known, nobody is.
+ * On a single-tenant install that is the primary admin. In SaaS mode
+ * `/admin/signup` lets anyone mint a tenant, so the operator is the primary
+ * admin of the first organization created on the install (operator.ts). Until
+ * that is known: nobody on Node; on Workers the legacy `org_default` operator.
  */
 export function isInstanceOwner(
 	env: Pick<CloudflareEnv, "SAAS_MODE" | "MAILFLARE_RUNTIME"> | undefined,
@@ -61,11 +61,8 @@ export function isInstanceOwner(
 ): boolean {
 	if (!isPrimaryAdmin(user)) return false;
 	if (!isSaasModeEnabled(env)) return true;
-	if (isNodeRuntime(env)) {
-		const operatorOrganizationId = getOperatorOrganizationId();
-		return operatorOrganizationId !== null && user.organizationId === operatorOrganizationId;
-	}
-	return user.organizationId === OPERATOR_ORGANIZATION_ID;
+	const operatorOrganizationId = getOperatorOrganizationId() ?? (isNodeRuntime(env) ? null : OPERATOR_ORGANIZATION_ID);
+	return operatorOrganizationId !== null && user.organizationId === operatorOrganizationId;
 }
 
 export function assertInstanceOwner(

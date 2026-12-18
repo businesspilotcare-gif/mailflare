@@ -626,6 +626,61 @@ export const loginChallenges = sqliteTable("login_challenges", {
 		.$defaultFn(() => new Date()),
 });
 
+/**
+ * SaaS tenant metadata for installs without MongoDB (Cloudflare Workers), migration
+ * 0056. With MONGO_URL set the same records live in MongoDB instead; the store is
+ * chosen in src/lib/organizations/service.ts. `users.organization_id` points here.
+ */
+export const organizations = sqliteTable(
+	"organizations",
+	{
+		id: text("id").primaryKey(),
+		slug: text("slug").notNull(),
+		name: text("name").notNull(),
+		ownerUserId: text("owner_user_id"),
+		plan: text("plan").notNull().default("free"),
+		maxDomains: integer("max_domains").notNull(),
+		maxMailboxes: integer("max_mailboxes").notNull(),
+		createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+	},
+	(t) => [
+		uniqueIndex("organizations_slug_unique").on(t.slug),
+		index("organizations_owner_idx").on(t.ownerUserId),
+		index("organizations_created_idx").on(t.createdAt),
+	],
+);
+
+export const orgSettings = sqliteTable(
+	"org_settings",
+	{
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		displayName: text("display_name"),
+		updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+	},
+	(t) => [uniqueIndex("org_settings_organization_unique").on(t.organizationId)],
+);
+
+export const domainVerifications = sqliteTable(
+	"domain_verifications",
+	{
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id").notNull(),
+		domainId: text("domain_id").notNull(),
+		hostname: text("hostname").notNull(),
+		token: text("token").notNull(),
+		status: text("status").notNull().default("pending"),
+		createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+		verifiedAt: integer("verified_at", { mode: "timestamp" }),
+	},
+	(t) => [
+		uniqueIndex("domain_verifications_org_hostname_unique").on(t.organizationId, t.hostname),
+		index("domain_verifications_domain_idx").on(t.domainId),
+	],
+);
+
 export const auditLogs = sqliteTable(
 	"audit_logs",
 	{

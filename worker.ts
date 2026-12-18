@@ -12,6 +12,7 @@ import { getUserFromSession } from "./src/lib/auth/session";
 import { getSessionTokenFromRequest } from "./src/lib/realtime/utils";
 import { inboundAttachmentLimitReasonFromRaw } from "./src/lib/email/inbound-attachments";
 import { hasValidSessionMutationOrigin } from "./src/lib/auth/origin";
+import { isCrossSiteSessionMutation } from "./server/runtime/csrf";
 import {
 	getCopyForwardDestinations,
 	MAILFLARE_FORWARDED_HEADER,
@@ -42,6 +43,17 @@ export default {
 			const hubRequest = new Request("https://mailflare-realtime/connect", request);
 			hubRequest.headers.set("X-Mailflare-Realtime-User", user.id);
 			return hub.fetch(hubRequest);
+		}
+
+		// Same central CSRF guard the Node server applies (server/runtime/csrf.ts):
+		// a cookie-authenticated state change must come from our own origin.
+		const crossSite = isCrossSiteSessionMutation({
+			method: request.method,
+			url: url.pathname,
+			headers: Object.fromEntries(request.headers),
+		});
+		if (crossSite) {
+			return Response.json({ error: "Invalid origin" }, { status: 403 });
 		}
 
 		return vinextHandler.fetch(request, env, ctx);
