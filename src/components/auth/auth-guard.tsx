@@ -77,11 +77,14 @@ export function AuthGuard({ children, mode = "protected", requireMailbox, requir
 					pathname.startsWith("/admin/accounts");
 				const inAdminShell = requireRole === "admin";
 
-				// No domain yet — keep admins in domain onboarding (SaaS) or setup.
+				// No domain yet — keep admins in domain onboarding (SaaS) or setup, except in
+				// the admin console: "Skip for now" lands there, and its pages handle having no
+				// domain. Redirecting it too sent Skip straight back to onboarding.
 				if (
 					isAdmin &&
 					!isSetup &&
 					!onSetupPath &&
+					!inAdminShell &&
 					(requireMailbox || data.hasMailboxes === false)
 				) {
 					router.replace(onboardingPath);
