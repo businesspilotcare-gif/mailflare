@@ -39,13 +39,15 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      # Generated, not committed (src/lib/migrations/bundle.json); the tests read it too.
+      - name: Bundle migrations
+        run: npm run db:bundle
+
       - name: Run tests
         run: node --test tests/*.test.mjs
 
       - name: Build the Worker
-        run: |
-          npm run db:bundle
-          npx vinext build
+        run: npx vinext build
 
       # Before the deploy, so new code never runs against a schema missing its tables.
       - name: Apply database migrations
