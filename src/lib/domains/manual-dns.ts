@@ -8,6 +8,7 @@ import {
 } from "@/lib/outbound/sender-domains";
 import { isOutboundMailConfigured } from "@/lib/email/outbound-config";
 import { isNodeRuntime } from "@/lib/runtime";
+import { CLOUDFLARE_DKIM_SELECTOR } from "@/lib/domains/dkim-selectors";
 
 type MailerLike = { configured?: boolean; kind?: string };
 
@@ -33,6 +34,7 @@ function getCloudflareWorkerDomainDns(env: CloudflareEnv, hostname: string): Dom
 			{ type: "TXT", name: `_dmarc.${hostname}`, content: "v=DMARC1; p=none", ttl: 3600 },
 		],
 		sendingEnabled: isOutboundMailConfigured(env),
+		dkimSelector: CLOUDFLARE_DKIM_SELECTOR,
 	};
 }
 

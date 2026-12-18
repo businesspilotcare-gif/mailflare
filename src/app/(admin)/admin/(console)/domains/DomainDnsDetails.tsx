@@ -12,6 +12,7 @@ import {
 } from "./domain-dns-details-utils";
 import { dnsAuthDescriptions, dnsAuthRecords, getDnsAuthItemClass } from "./utils";
 import type { DnsAuthRecord, DnsRecord, DomainDnsDetailsProps } from "./types";
+import { CLOUDFLARE_DKIM_SELECTOR } from "@/lib/domains/dkim-selectors";
 
 function CopyField({ label, value, copyable, hint }: { label: string; value: string; copyable: boolean; hint?: string }) {
 	const [copied, setCopied] = useState(false);
@@ -113,14 +114,23 @@ function authTips(dkimSelector?: string): Record<DnsAuthRecord, string> {
 		mx: "Priority and mail server are separate fields at most DNS hosts. Copy each value below.",
 		spf: "If an SPF TXT already exists, merge into one v=spf1 string — do not create two SPF records on @.",
 		dkim:
-			dkimSelector === "mail"
-				? "Postfix generates this key automatically for every domain. Copy Content once it appears (refresh details after ~30s)."
-				: "Copy the DKIM TXT from your outbound mail server once it has generated a key for this hostname.",
+			dkimSelector === CLOUDFLARE_DKIM_SELECTOR
+				? "Cloudflare publishes this key when Email Sending is enabled for the domain (Cloudflare dashboard → Email → Email Sending)."
+				: dkimSelector === "mail"
+					? "Postfix generates this key automatically for every domain. Copy Content once it appears (refresh details after ~30s)."
+					: "Copy the DKIM TXT from your outbound mail server once it has generated a key for this hostname.",
 		dmarc: "Name is usually _dmarc (not the full hostname). Start with p=none while monitoring.",
 	};
 }
 
 function dkimSteps(hostname: string, selector?: string): string[] {
+	if (selector === CLOUDFLARE_DKIM_SELECTOR) {
+		return [
+			`Open the Cloudflare dashboard for ${hostname} → Email → Email Sending.`,
+			"Enable sending for the domain; Cloudflare adds the cf-bounce DKIM, SPF and MX records itself.",
+			"Refresh Domain details once the records are live.",
+		];
+	}
 	if (selector === "mail") {
 		return [
 			"Ensure SMTP_URL=smtp://postfix:587 and the postfix service is running.",
@@ -154,9 +164,11 @@ export default function DomainDnsDetails({
 	const sendingLabel = subdomain
 		? `Sending for ${subdomain.name} is ${dns.sendingEnabled ? "enabled" : "disabled"}`
 		: manual
-			? sendingOk
-				? "Outbound via SMTP — publish SPF and DKIM from the checklist for deliverability"
-				: "Outbound is not configured (set SMTP_URL, e.g. smtp://postfix:587)"
+			? dns.dkimSelector === CLOUDFLARE_DKIM_SELECTOR
+				? "Outbound via Cloudflare Email Sending — enable sending for this domain in Cloudflare"
+				: sendingOk
+					? "Outbound via SMTP — publish SPF and DKIM from the checklist for deliverability"
+					: "Outbound is not configured (set SMTP_URL, e.g. smtp://postfix:587)"
 			: "Sending has not configured for this domain";
 	const checklist = [...dns.routing.missing, ...dns.routing.records, ...dns.sending];
 	const bounceRows = bounceSpfRecords(checklist);
