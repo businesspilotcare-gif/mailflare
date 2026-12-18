@@ -23,8 +23,8 @@ export async function DELETE(request: Request, { params }: Params) {
 	if (!canManageDomains(user)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 	if (!hasValidSessionMutationOrigin(request)) return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
 	try {
-		await removeDomainForUser(env, user.id, id);
-		return NextResponse.json({ ok: true });
+		const result = await removeDomainForUser(env, user.id, id);
+		return NextResponse.json({ ok: true, ...result });
 	} catch (err) {
 		const message = err instanceof Error ? err.message : "Failed to remove domain";
 		return NextResponse.json({ error: message }, { status: 400 });

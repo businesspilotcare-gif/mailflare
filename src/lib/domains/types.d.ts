@@ -48,6 +48,8 @@ export type DomainProvisioningResult = {
 	 * domain is ours but was left alone (e.g. it already uses another mail provider).
 	 */
 	automation?: { status: "configured" | "manual"; reason?: string };
+	/** What automatic setup changed in Cloudflare, stored on the domain and reversed on delete. */
+	cloudflareChanges?: import("./cloudflare-provisioning-utils").CloudflareEmailChanges;
 };
 
 export type DomainPreflightResult = {

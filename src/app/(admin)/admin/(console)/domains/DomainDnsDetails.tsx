@@ -211,6 +211,10 @@ export default function DomainDnsDetails({
 						<code className="rounded bg-[var(--card)]/80 px-1">_mailflare-verify</code> — not the full hostname —
 						then click Verify ownership.
 					</p>
+					<p className="mt-1 text-xs text-[var(--muted-foreground)]">
+						Domain already in our Cloudflare account? Skip the TXT and just click Verify ownership: Dispatch sets up
+						routing, sending and DMARC automatically.
+					</p>
 					{dns.ownershipTxt ? (
 						<div className="mt-3">
 							<DnsInstructionCard

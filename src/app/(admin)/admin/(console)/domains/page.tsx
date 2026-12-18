@@ -118,12 +118,25 @@ export default function DomainsPage() {
   const remove = useMutation({
     mutationFn: async (id: string) => {
       const res = await authFetch(`/api/domains/${id}`, { method: "DELETE" });
+      const json = (await res.json().catch(() => ({}))) as {
+        error?: unknown;
+        cloudflare?: { undone: string[]; failed: string[] };
+      };
       if (!res.ok) {
-        const json = (await res.json().catch(() => ({}))) as { error?: unknown };
         throw new Error(typeof json.error === "string" ? json.error : "Failed to remove domain");
       }
+      return json;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["domains"] }),
+    onSuccess: (result) => {
+      // Domains set up automatically in our Cloudflare account have those changes undone.
+      const cloudflare = result?.cloudflare;
+      if (cloudflare?.failed.length) {
+        toast.error(`Domain removed, but some Cloudflare settings could not be undone: ${cloudflare.failed.join("; ")}`, { duration: 15000 });
+      } else if (cloudflare?.undone.length) {
+        toast.success(`Domain removed. Cloudflare: ${cloudflare.undone.join(", ")}.`);
+      }
+      qc.invalidateQueries({ queryKey: ["domains"] });
+    },
   });
 
   const loadDns = async (id: string) => {

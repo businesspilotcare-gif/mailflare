@@ -10,6 +10,8 @@ import {
 import { isManualZone } from "@/lib/domains/provision";
 import { syncOutboundSenderDomains } from "@/lib/outbound/sender-domains";
 import { isOutboundMailConfigured } from "@/lib/email/outbound-config";
+import { canProvisionOnCloudflare, provisionCloudflareEmail } from "@/lib/domains/cloudflare-provisioning";
+import { mergeCloudflareChanges, parseCloudflareChanges } from "@/lib/domains/cloudflare-provisioning-utils";
 
 export type DomainVerificationResult = {
 	verified: boolean;
@@ -43,6 +45,33 @@ export async function verifyDomainOwnership(
 			found: [],
 			status: "active",
 		};
+	}
+
+	// A domain whose zone is in our own Cloudflare account needs no TXT proof: set its
+	// email up automatically and activate it. This also rescues domains added while
+	// automatic setup was unavailable or failed; anything else falls through to TXT.
+	if (domain.status !== "active" && canProvisionOnCloudflare(env)) {
+		const automatic = await provisionCloudflareEmail(env, domain.hostname);
+		if (automatic.status === "configured") {
+			if (await getDomainVerification(env, domain.id)) await markDomainVerified(env, domain.id);
+			const cloudflareChanges = mergeCloudflareChanges(parseCloudflareChanges(domain.cloudflareChanges), automatic.changes);
+			await db
+				.update(domains)
+				.set({
+					status: "active",
+					routingEnabled: true,
+					routingStatus: "cloudflare",
+					sendingEnabled: automatic.sendingEnabled || domain.sendingEnabled,
+					...(cloudflareChanges ? { cloudflareChanges: JSON.stringify(cloudflareChanges) } : {}),
+				})
+				.where(eq(domains.id, domain.id));
+			return { verified: true, hostname: domain.hostname, expected: null, found: [], status: "active" };
+		}
+		if (automatic.changes) {
+			// Half-finished setup: keep a record of what it changed so delete can undo it.
+			const cloudflareChanges = mergeCloudflareChanges(parseCloudflareChanges(domain.cloudflareChanges), automatic.changes);
+			if (cloudflareChanges) await db.update(domains).set({ cloudflareChanges: JSON.stringify(cloudflareChanges) }).where(eq(domains.id, domain.id));
+		}
 	}
 
 	const verification = await getDomainVerification(env, domain.id);

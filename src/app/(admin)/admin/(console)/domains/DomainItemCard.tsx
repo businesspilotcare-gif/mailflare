@@ -47,7 +47,7 @@ export default function DomainItemCard({
     const confirmed = await confirm({
       title: `Remove ${item.hostname}?`,
       description:
-        "Every mailbox on this domain is deleted with it, along with their aliases, folders and sharing. New mail to these addresses will no longer be delivered. This cannot be undone.",
+        "Every mailbox on this domain is deleted with it, along with their aliases, folders and sharing. New mail to these addresses will no longer be delivered. If Dispatch set up this domain's email in Cloudflare, only the settings it added are removed. This cannot be undone.",
       confirmLabel: "Remove domain",
       confirmText: item.hostname,
     });

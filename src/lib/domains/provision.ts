@@ -54,6 +54,7 @@ export async function provisionDomainOnCloudflare(
 				deletedMxRecords: [],
 			},
 			automation: { status: "configured" },
+			cloudflareChanges: automatic.changes,
 		};
 	}
 	return {
@@ -74,5 +75,7 @@ export async function provisionDomainOnCloudflare(
 			deletedMxRecords: [],
 		},
 		...(automatic.reason ? { automation: { status: "manual" as const, reason: automatic.reason } } : {}),
+		// A setup that failed half way still records what it changed, so delete can undo it.
+		...(automatic.changes ? { cloudflareChanges: automatic.changes } : {}),
 	};
 }

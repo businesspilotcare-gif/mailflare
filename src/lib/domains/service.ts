@@ -14,6 +14,8 @@ import {
 	verificationTxtRecord,
 } from "@/lib/organizations/service";
 import { isOutboundMailConfigured } from "@/lib/email/outbound-config";
+import { mergeCloudflareChanges, parseCloudflareChanges } from "@/lib/domains/cloudflare-provisioning-utils";
+import { cleanupCloudflareEmail } from "@/lib/domains/cloudflare-provisioning";
 
 export type DomainDnsView = {
 	routing: { records: DnsRecord[]; missing: DnsRecord[]; status?: string };
@@ -80,6 +82,10 @@ export async function addDomainForUser(
 		}
 
 		const domainId = existing?.id ?? newId("dom");
+		const cloudflareChanges = mergeCloudflareChanges(
+			parseCloudflareChanges(existing?.cloudflareChanges),
+			effectiveProvisioned.cloudflareChanges ?? null,
+		);
 		const isManual = isManualZone(effectiveProvisioned.zone.id);
 		const requiresTxtProof = isManual && isSaasMode(env);
 		const values = {
@@ -103,6 +109,7 @@ export async function addDomainForUser(
 				((options?.enableSending ?? true) &&
 					isOutboundMailConfigured(env)),
 			routingEnabled: requiresTxtProof ? false : (effectiveProvisioned.routingEnabled || isManual),
+			...(cloudflareChanges ? { cloudflareChanges: JSON.stringify(cloudflareChanges) } : {}),
 		};
 
 		if (existing) {
@@ -245,7 +252,7 @@ export async function removeDomainForUser(
 	env: CloudflareEnv,
 	userId: string,
 	domainId: string,
-): Promise<void> {
+): Promise<{ cloudflare?: { undone: string[]; failed: string[] } }> {
 	const db = getDb(env);
 	const [owner] = await db.select({ organizationId: users.organizationId }).from(users).where(eq(users.id, userId)).limit(1);
 	const [domain] = await db
@@ -260,8 +267,30 @@ export async function removeDomainForUser(
 		.limit(1);
 	if (!domain) throw new Error("Domain not found");
 
+	// Undo what automatic Cloudflare setup changed for this domain, and only that.
+	// Zone-wide settings stay while any other Dispatch domain (in any organization)
+	// lives in the same zone. A cleanup failure is reported but never blocks the delete.
+	let cloudflare: { undone: string[]; failed: string[] } | undefined;
+	const changes = parseCloudflareChanges(domain.cloudflareChanges);
+	if (changes) {
+		const others = await db
+			.select({ hostname: domains.hostname, cloudflareChanges: domains.cloudflareChanges })
+			.from(domains)
+			.where(ne(domains.id, domain.id));
+		const zoneName = changes.zoneName ?? (changes.isApex ? changes.hostname : null);
+		const otherDispatchDomainsInZone = others.filter((other) => {
+			if (parseCloudflareChanges(other.cloudflareChanges)?.zoneId === changes.zoneId) return true;
+			return !!zoneName && (other.hostname === zoneName || other.hostname.endsWith(`.${zoneName}`));
+		}).length;
+		cloudflare = await cleanupCloudflareEmail(env, changes, { otherDispatchDomainsInZone }).catch((error) => ({
+			undone: [],
+			failed: [error instanceof Error ? error.message : String(error)],
+		}));
+	}
+
 	await db.delete(domains).where(eq(domains.id, domainId));
 	await syncOutboundSenderDomains(env);
+	return { cloudflare };
 }
 
 export async function getDomainForUser(env: CloudflareEnv, userId: string, domainId: string) {
