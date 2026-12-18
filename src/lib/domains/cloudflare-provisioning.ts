@@ -72,12 +72,21 @@ async function readCatchAll(env: CloudflareEnv, zoneId: string): Promise<CatchAl
 	}
 }
 
-async function ensureEmailRouting(env: CloudflareEnv, zoneId: string, hostname: string): Promise<void> {
-	const settings = await cf<{ enabled?: boolean; name?: string }>(env, `/zones/${zoneId}/email/routing`).catch(() => null);
-	const zoneApex = settings?.name?.toLowerCase();
-	// The apex is enabled through the zone setting; a subdomain gets its own routing DNS.
-	if (settings?.enabled && (zoneApex === hostname || !zoneApex)) return;
-	await cf(env, `/zones/${zoneId}/email/routing/dns`, { method: "POST", body: { name: hostname } });
+async function ensureEmailRouting(env: CloudflareEnv, zone: { id: string; name: string }, hostname: string): Promise<void> {
+	if (hostname === zone.name) {
+		// The zone apex: enabled with an empty body. Cloudflare rejects `name` for the
+		// apex ("must be a subdomain of …"); `name` is only for subdomains.
+		const settings = await cf<{ enabled?: boolean }>(env, `/zones/${zone.id}/email/routing`).catch(() => null);
+		if (settings?.enabled) return;
+		await cf(env, `/zones/${zone.id}/email/routing/dns`, { method: "POST" });
+		return;
+	}
+	try {
+		await cf(env, `/zones/${zone.id}/email/routing/dns`, { method: "POST", body: { name: hostname } });
+	} catch (error) {
+		// Re-adding a subdomain whose routing is already on is fine.
+		if (!/already/i.test(error instanceof Error ? error.message : "")) throw error;
+	}
 }
 
 async function ensureCatchAllToWorker(env: CloudflareEnv, zoneId: string, workerName: string): Promise<void> {
@@ -129,7 +138,7 @@ export async function provisionCloudflareEmail(env: CloudflareEnv, hostname: str
 		});
 		if (plan.action === "skip") return { status: "manual", reason: plan.reason };
 
-		await ensureEmailRouting(env, zone.id, host);
+		await ensureEmailRouting(env, zone, host);
 		await ensureCatchAllToWorker(env, zone.id, workerName);
 		const sendingEnabled = await ensureEmailSending(env, zone.id, host);
 		await ensureDmarc(env, zone.id, host);
