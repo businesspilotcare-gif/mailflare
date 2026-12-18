@@ -1,4 +1,5 @@
 import type { DomainProvisioningResult } from "@/lib/domains/types";
+import { provisionCloudflareEmail } from "@/lib/domains/cloudflare-provisioning";
 
 /**
  * Zone id recorded for domains the app does not manage on Cloudflare.
@@ -22,15 +23,39 @@ export function shouldBindEmailCatchAllToWorker(
 }
 
 /**
- * Record a domain without calling the Cloudflare Email Routing API.
- * The operator points MX (and related records) at this server themselves.
+ * Record a domain. On Workers, a domain whose zone is in this deployment's own
+ * Cloudflare account gets Email Routing, the catch-all to the Worker, Email
+ * Sending and DMARC set up automatically, and needs no ownership proof (the
+ * account already proves it). Any other domain stays manual: the operator
+ * publishes the records from the DNS checklist.
  */
 export async function provisionDomainOnCloudflare(
-	_env: CloudflareEnv,
+	env: CloudflareEnv,
 	hostname: string,
 	options?: { enableRouting?: boolean; enableSending?: boolean; replaceMxRecords?: boolean },
 ): Promise<DomainProvisioningResult> {
 	const normalized = hostname.toLowerCase().trim();
+	const automatic = await provisionCloudflareEmail(env, normalized);
+	if (automatic.status === "configured") {
+		return {
+			hostname: normalized,
+			zone: { id: automatic.zoneId, name: normalized },
+			routingEnabled: true,
+			sendingRequested: true,
+			sendingEnabled: automatic.sendingEnabled,
+			sendingSubdomainTag: null,
+			routingStatus: "cloudflare",
+			changes: {
+				zoneId: automatic.zoneId,
+				enabledEmailRouting: true,
+				createdSendingSubdomainTag: null,
+				previousCatchAll: null,
+				createdAddressRules: [],
+				deletedMxRecords: [],
+			},
+			automation: { status: "configured" },
+		};
+	}
 	return {
 		hostname: normalized,
 		zone: { id: MANUAL_ZONE_ID, name: normalized },
@@ -48,5 +73,6 @@ export async function provisionDomainOnCloudflare(
 			createdAddressRules: [],
 			deletedMxRecords: [],
 		},
+		...(automatic.reason ? { automation: { status: "manual" as const, reason: automatic.reason } } : {}),
 	};
 }

@@ -6,7 +6,7 @@ import { newId } from "@/lib/ids";
 import { isManualZone, MANUAL_ZONE_ID, provisionDomainOnCloudflare } from "@/lib/domains/provision";
 import { getManualDomainDns } from "@/lib/domains/manual-dns";
 import { assertDomainHostname, normalizeDomainHostname, isValidDomainHostname } from "@/lib/domains/hostname";
-import type { DnsRecord, DomainProvisioningChanges } from "@/lib/domains/types";
+import type { DnsRecord, DomainProvisioningChanges, DomainProvisioningResult } from "@/lib/domains/types";
 import { syncOutboundSenderDomains } from "@/lib/outbound/sender-domains";
 import {
 	createDomainVerification,
@@ -50,6 +50,7 @@ export async function addDomainForUser(
 	dns: DomainDnsView;
 	changes: DomainProvisioningChanges;
 	verification?: { type: "TXT"; name: string; content: string };
+	automation?: DomainProvisioningResult["automation"];
 }> {
 	const db = getDb(env);
 	const [owner] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
@@ -65,7 +66,7 @@ export async function addDomainForUser(
 		throw new Error("Domain is already registered");
 	}
 
-	// Always manual — no Cloudflare Email Routing / zone API.
+	// Automatic for domains in this deployment's Cloudflare account, manual otherwise (provision.ts).
 	const effectiveProvisioned = await provisionDomainOnCloudflare(env, hostname, options);
 
 	let insertedDomainId: string | null = null;
@@ -181,7 +182,7 @@ export async function addDomainForUser(
 		};
 	}
 	await syncOutboundSenderDomains(env);
-	return { domain, dns, changes: effectiveProvisioned.changes, verification: verificationRecord };
+	return { domain, dns, changes: effectiveProvisioned.changes, verification: verificationRecord, automation: effectiveProvisioned.automation };
 }
 
 /** Alias used by SaaS org-scoped callers. */

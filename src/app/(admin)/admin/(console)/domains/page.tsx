@@ -1,5 +1,6 @@
 "use client";
 
+import toast from "react-hot-toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -90,11 +91,21 @@ export default function DomainsPage() {
           enableSending: sendingRequested,
         }),
       });
-      const json = (await res.json()) as { error?: string; verification?: { name: string; content: string } };
+      const json = (await res.json()) as {
+        error?: string;
+        verification?: { name: string; content: string };
+        automation?: { status: "configured" | "manual"; reason?: string };
+      };
       if (!res.ok) throw new Error(json.error ?? "Failed");
       return json;
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
+      // Domains in our own Cloudflare account are set up automatically; say so, or why not.
+      if (result.automation?.status === "configured") {
+        toast.success("Email routing, sending and DMARC were set up automatically in Cloudflare.");
+      } else if (result.automation?.reason) {
+        toast(result.automation.reason, { duration: 12000 });
+      }
       setHostname("");
       setDomainCheck(null);
       setEnableSending(false);

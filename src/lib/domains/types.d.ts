@@ -42,6 +42,12 @@ export type DomainProvisioningResult = {
 	sendingSubdomainTag: string | null;
 	routingStatus?: string;
 	changes: DomainProvisioningChanges;
+	/**
+	 * Automatic Cloudflare email setup (cloudflare-provisioning.ts): "configured" when
+	 * routing, catch-all and sending were set up; "manual" with a reason when the
+	 * domain is ours but was left alone (e.g. it already uses another mail provider).
+	 */
+	automation?: { status: "configured" | "manual"; reason?: string };
 };
 
 export type DomainPreflightResult = {
